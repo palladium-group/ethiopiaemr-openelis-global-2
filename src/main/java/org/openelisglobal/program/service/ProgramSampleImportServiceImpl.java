@@ -11,6 +11,7 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
 import org.openelisglobal.common.services.TableIdService;
@@ -29,7 +30,6 @@ import org.openelisglobal.program.valueholder.hematopathology.HematopathologySam
 import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistrySample;
 import org.openelisglobal.program.valueholder.pathology.PathologySample;
 import org.openelisglobal.provider.valueholder.Provider;
-import org.openelisglobal.reception.service.ReceptionApprovalSupport;
 import org.openelisglobal.requester.service.SampleRequesterService;
 import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.sample.service.SampleService;
@@ -71,8 +71,6 @@ public class ProgramSampleImportServiceImpl implements ProgramSampleImportServic
     private TestService testService;
     @Autowired
     private ProgramService programService;
-    @Autowired
-    private ReceptionApprovalSupport receptionApprovalSupport;
     @Autowired
     private PathologySampleService pathologySampleService;
     @Autowired
@@ -200,7 +198,7 @@ public class ProgramSampleImportServiceImpl implements ProgramSampleImportServic
         analysis.setSysUserId(serviceUserId);
         analysis.setRevision(ConfigurationProperties.getInstance().getPropertyValue("analysis.default.revision"));
         analysis.setStartedDate(enteredDate);
-        analysis.setStatusId(receptionApprovalSupport.resolveInitialAnalysisStatusId(false));
+        analysis.setStatusId(initialAnalysisStatusId());
         analysis.setTestSection(test.getTestSection());
         analysis.setFhirUuid(UUID.randomUUID());
         analysisService.insert(analysis);
@@ -238,6 +236,17 @@ public class ProgramSampleImportServiceImpl implements ProgramSampleImportServic
         sampleRequester.setRequesterTypeId(TableIdService.getInstance().PROVIDER_REQUESTER_TYPE_ID);
         sampleRequester.setSysUserId(serviceUserId);
         sampleRequesterService.insert(sampleRequester);
+    }
+
+    /**
+     * Program cases are received through their own dashboard and payment gate,
+     * never through the general Reception screen, so their analysis must not start
+     * as PendingReception (even when receptionApprovalRequired is on): sign-out
+     * loads analyses via ResultsLoadUtility, which skips PendingReception, and the
+     * result would never be finalized or sent back to the ordering system.
+     */
+    String initialAnalysisStatusId() {
+        return statusService.getStatusID(AnalysisStatus.NotStarted);
     }
 
     private TypeOfSample resolveTypeOfSample(Test test) {

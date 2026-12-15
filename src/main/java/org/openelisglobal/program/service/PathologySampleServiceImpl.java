@@ -929,6 +929,7 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
                 finalizedAnalyses.add(analysis);
             }
         }
+        ProgramSignOutGuard.requireFinalizedAnalyses(finalizedAnalyses, sample.getAccessionNumber());
 
         logbookResultsPersistService.persistDataSet(actionDataSet, ResultUpdateRegister.getRegisteredUpdaters(),
                 form.getSystemUserId());

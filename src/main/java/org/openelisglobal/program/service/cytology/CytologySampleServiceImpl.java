@@ -34,6 +34,7 @@ import org.openelisglobal.program.dao.cytology.CytologySampleDAO;
 import org.openelisglobal.program.service.ImmunohistochemistrySampleService;
 import org.openelisglobal.program.service.ProgramPaymentGateService;
 import org.openelisglobal.program.service.ProgramService;
+import org.openelisglobal.program.service.ProgramSignOutGuard;
 import org.openelisglobal.program.util.ProgramSampleSearch;
 import org.openelisglobal.program.valueholder.Program;
 import org.openelisglobal.program.valueholder.cytology.CytologySample;
@@ -298,6 +299,7 @@ public class CytologySampleServiceImpl extends AuditableBaseObjectServiceImpl<Cy
                 finalizedAnalyses.add(analysis);
             }
         }
+        ProgramSignOutGuard.requireFinalizedAnalyses(finalizedAnalyses, sample.getAccessionNumber());
 
         logbookResultsPersistService.persistDataSet(actionDataSet, ResultUpdateRegister.getRegisteredUpdaters(),
                 form.getSystemUserId());
