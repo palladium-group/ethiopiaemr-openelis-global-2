@@ -31,6 +31,7 @@ import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.program.controller.hematopathology.HematopathologySampleForm;
 import org.openelisglobal.program.dao.hematopathology.HematopathologySampleDAO;
 import org.openelisglobal.program.service.ProgramPaymentGateService;
+import org.openelisglobal.program.service.ProgramSignOutGuard;
 import org.openelisglobal.program.util.ProgramSampleSearch;
 import org.openelisglobal.program.valueholder.hematopathology.HematopathologySample;
 import org.openelisglobal.program.valueholder.hematopathology.HematopathologySample.HematopathologyStatus;
@@ -344,6 +345,7 @@ public class HematopathologySampleServiceImpl extends AuditableBaseObjectService
             analysis.setReleasedDate(new java.sql.Date(Calendar.getInstance().getTimeInMillis()));
             finalizedAnalyses.add(analysis);
         }
+        ProgramSignOutGuard.requireFinalizedAnalyses(finalizedAnalyses, sample.getAccessionNumber());
 
         logbookResultsPersistService.persistDataSet(actionDataSet, ResultUpdateRegister.getRegisteredUpdaters(),
                 curUserId);
