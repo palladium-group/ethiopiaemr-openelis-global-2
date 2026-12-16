@@ -49,8 +49,12 @@ services:
     container_name: openelisglobal-webapp
     image: openelisglobal-webapp.build
     depends_on:
-        - db.openelis.org
-        - certs
+        # wait until Postgres accepts connections; otherwise startup DB init can
+        # fail on a slow runner and the service never becomes healthy
+        db.openelis.org:
+            condition: service_healthy
+        certs:
+            condition: service_started
     ports:
         - "8080:8080"
         - "8443:8443"
@@ -84,8 +88,12 @@ services:
       context: .
       dockerfile: ./fhir/Dockerfile
     depends_on:
-        - db.openelis.org
-        - certs
+        # wait until Postgres accepts connections; otherwise startup DB init can
+        # fail on a slow runner and the service never becomes healthy
+        db.openelis.org:
+            condition: service_healthy
+        certs:
+            condition: service_started
     ports:
         - "8081:8080"
         - "8444:8443"
