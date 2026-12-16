@@ -143,7 +143,8 @@
                          path="/api/OpenELIS-Global/" logEffectiveWebXml="true">
                          <Resources cacheMaxSize="102400" />
                          <Resource auth="Container"
-                              driverClassName="org.postgresql.Driver" maxTotal="20" maxIdle="10"
+                              driverClassName="org.postgresql.Driver" maxTotal="10" maxIdle="3" minIdle="0"
+                              timeBetweenEvictionRunsMillis="60000" minEvictableIdleTimeMillis="300000"
                               maxWaitMillis="-1" name="jdbc/LimsDS" type="javax.sql.DataSource"
                               url="${datasource.url}" username="${datasource.username}"
                               password="${datasource.password}" />
