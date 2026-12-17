@@ -79,7 +79,9 @@ services:
       timeout: 10s
       interval: 30s
       retries: 3
-      start_period: 2m
+      # boot runs Liquibase on a fresh DB and Tomcat deploys the app twice;
+      # on CI runners this takes ~5 min, so allow 8 min before failures count
+      start_period: 8m
 
   fhir.openelis.org:
     container_name: external-fhir-api
