@@ -104,6 +104,12 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
 
             DatabaseOperation.REFRESH.execute(connection, dataset);
 
+            // Datasets insert fixed ids and stay committed after the test class,
+            // so move each table's sequence past them; otherwise a later test that
+            // inserts through the sequence (e.g. person/patient) gets a duplicate key
+            // depending on test run order.
+            advanceSequencesPastExistingIds(tableNames);
+
             // Refresh StatusService cache to pick up any status_of_sample changes
             // from the loaded test data
             if (statusService != null) {
@@ -116,6 +122,36 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
             if (connection != null) {
                 connection.close();
             }
+        }
+    }
+
+    /**
+     * For each table with a numeric id column and a matching "table_seq" sequence,
+     * sets the sequence to at least the table's max id. Only ever moves a sequence
+     * forward.
+     */
+    private void advanceSequencesPastExistingIds(String[] tableNames) throws SQLException {
+        String sql = "SELECT setval(s.oid, GREATEST((SELECT last_value FROM %1$s_seq),"
+                + " (SELECT COALESCE(MAX(id), 0) FROM %1$s))::bigint)"
+                + " FROM pg_class s WHERE s.oid = to_regclass('%1$s_seq')"
+                + " AND EXISTS (SELECT 1 FROM information_schema.columns c"
+                + " WHERE c.table_name = lower('%1$s') AND c.column_name = 'id'"
+                + " AND c.data_type IN ('smallint', 'integer', 'bigint', 'numeric'))";
+        try (Connection conn = dataSource.getConnection(); Statement stmt = conn.createStatement()) {
+            for (String tableName : tableNames) {
+                if (!tableName.matches("[A-Za-z0-9_]+")) {
+                    continue;
+                }
+                if (Boolean.TRUE.equals(sequenceExists(stmt, tableName))) {
+                    stmt.execute(String.format(sql, tableName));
+                }
+            }
+        }
+    }
+
+    private Boolean sequenceExists(Statement stmt, String tableName) throws SQLException {
+        try (java.sql.ResultSet rs = stmt.executeQuery("SELECT to_regclass('" + tableName + "_seq') IS NOT NULL")) {
+            return rs.next() && rs.getBoolean(1);
         }
     }
 
