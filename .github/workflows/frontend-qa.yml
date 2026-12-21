@@ -136,10 +136,14 @@ jobs:
         run: npm ci
         working-directory: frontend
 
-      - name: Install Google Chrome
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y google-chrome-stable
+      # Pin Chrome: Cypress 15.10 crashes on newer Chrome ("* is not a valid URL"
+      # when switching specs, seen with Chrome 159). Bump together with Cypress.
+      - name: Install Google Chrome (pinned)
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: 154.0.8037.92
+          install-dependencies: true
 
       - name: Prepare .env from template
         run: cp .env.example .env
@@ -204,7 +208,7 @@ jobs:
             SPECS="${{ matrix.specs }}"
           fi
           echo "Running specs: $SPECS"
-          npx cypress run --browser chrome --headless --spec "$SPECS"
+          npx cypress run --browser "${{ steps.setup-chrome.outputs.chrome-path }}" --headless --spec "$SPECS"
         working-directory: frontend
         env:
           E2E_FAIL_FAST: "true"
