@@ -151,7 +151,7 @@ public abstract class BaseSiteYearAccessionValidator {
     private String getFormatPattern() {
         StringBuilder format = new StringBuilder(getPrefix());
         format.append(MessageUtil.getMessage("date.two.digit.year"));
-        for (int i = 0; i < getChangeableLength(); i++) {
+        for (int i = 0; i < getIncrementLength(); i++) {
             format.append("#");
         }
         return format.toString();
@@ -160,13 +160,18 @@ public abstract class BaseSiteYearAccessionValidator {
     private String getFormatExample() {
         StringBuilder format = new StringBuilder(getPrefix());
         format.append(DateUtil.getTwoDigitYear());
-        for (int i = 0; i < getChangeableLength() - 1; i++) {
+        for (int i = 0; i < getIncrementLength() - 1; i++) {
             format.append("0");
         }
 
         format.append("1");
 
         return format.toString();
+    }
+
+    // digits after the year: the changeable length minus the two year digits
+    private int getIncrementLength() {
+        return getMaxAccessionLength() - getIncrementStartIndex();
     }
 
     // protected abstract Set<String> getReservedNumbers();
