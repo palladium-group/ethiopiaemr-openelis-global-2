@@ -14,8 +14,10 @@ import org.apache.http.client.methods.HttpDelete;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.client.methods.HttpRequestBase;
+import org.apache.http.client.protocol.HttpClientContext;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
+import org.apache.http.impl.client.BasicCookieStore;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.util.EntityUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,7 +81,12 @@ public class OpenMrsRestClient {
         request.setHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.getMimeType());
         request.setHeader(HttpHeaders.AUTHORIZATION, "Basic "
                 + Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8)));
-        try (CloseableHttpResponse response = httpClient.execute(request)) {
+        // Each call logs in with basic auth, so it starts with no cookies. The shared
+        // client would otherwise send back the session cookie of an earlier call, and
+        // once OpenMRS has expired that session (30 idle minutes) it answers 401.
+        HttpClientContext context = HttpClientContext.create();
+        context.setCookieStore(new BasicCookieStore());
+        try (CloseableHttpResponse response = httpClient.execute(request, context)) {
             int status = response.getStatusLine().getStatusCode();
             String body = response.getEntity() == null ? null
                     : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
