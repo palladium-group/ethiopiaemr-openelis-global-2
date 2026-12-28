@@ -36,6 +36,9 @@ import org.openelisglobal.note.valueholder.Note;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.program.controller.pathology.PathologySampleForm;
 import org.openelisglobal.program.dao.PathologySampleDAO;
+import org.openelisglobal.program.service.stain.SpecialStainOrderException;
+import org.openelisglobal.program.service.stain.SpecialStainOrderException.Code;
+import org.openelisglobal.program.service.stain.SpecialStainOrderService;
 import org.openelisglobal.program.util.ProgramSampleSearch;
 import org.openelisglobal.program.valueholder.ServiceCategory;
 import org.openelisglobal.program.valueholder.immunohistochemistry.ImmunohistochemistrySample;
@@ -115,6 +118,9 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
 
     @Autowired
     private ProgramPaymentGateService programPaymentGateService;
+
+    @Autowired
+    private SpecialStainOrderService specialStainOrderService;
 
     PathologySampleServiceImpl() {
         super(PathologySample.class);
@@ -532,6 +538,11 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
             return;
         }
         requireReadyForRead(pathologySample);
+        if (pathologySample.getStatus() == PathologyStatus.ADDITIONAL_REQUEST
+                && !specialStainOrderService.checkPayments(pathologySample.getSample(), curUserId)) {
+            throw new SpecialStainOrderException(Code.UNPAID_STAIN_OPEN,
+                    "cancel the unpaid special stain before signing out");
+        }
         applyReadFindings(pathologySample, microscopyExam, conclusionText, conclusionDictionaryIds, curUserId);
         finalizeActiveRound(pathologySample, curUserId);
         completeOpenRequests(pathologySample);
@@ -559,17 +570,18 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
         applyReadFindings(pathologySample, microscopyExam, conclusionText, conclusionDictionaryIds, curUserId);
         finalizeActiveRound(pathologySample, curUserId);
 
-        if (stainNames != null) {
-            for (String stain : stainNames) {
-                if (!GenericValidator.isBlankOrNull(stain)) {
-                    pathologySample.getTechniques().add(createTechnique(stain, TechniqueType.TEXT));
-                }
-            }
+        List<String> stains = stainNames == null ? new ArrayList<>()
+                : stainNames.stream().filter(s -> !GenericValidator.isBlankOrNull(s)).distinct()
+                        .collect(Collectors.toList());
+        if (stains.isEmpty()) {
+            throw new IllegalArgumentException("at least one special stain is required");
         }
-        String requestValue = (stainNames == null || stainNames.isEmpty()) ? "Special stain"
-                : StringUtils.join(stainNames.stream().filter(s -> !GenericValidator.isBlankOrNull(s))
-                        .collect(Collectors.toList()), ", ");
-        pathologySample.getRequests().add(createRequest(requestValue, RequestType.TEXT, RequestStatus.OPENED));
+        // One request per stain, so each can be billed and cancelled on its own.
+        for (String stain : stains) {
+            pathologySample.getTechniques().add(createTechnique(stain, TechniqueType.TEXT));
+            pathologySample.getRequests().add(createRequest(stain, RequestType.TEXT, RequestStatus.OPENED));
+        }
+        specialStainOrderService.prepare(pathologySample.getSample(), stains, curUserId);
 
         pathologySample.setStatus(PathologyStatus.ADDITIONAL_REQUEST);
         pathologySample.setSysUserId(curUserId);
@@ -588,8 +600,37 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
         if (pathologySample.getStatus() != PathologyStatus.ADDITIONAL_REQUEST) {
             throw new IllegalArgumentException("case must be in ADDITIONAL_REQUEST to start a special stain");
         }
+        if (!specialStainOrderService.checkPayments(pathologySample.getSample(), curUserId)) {
+            throw new SpecialStainOrderException(Code.NOT_PAID, "special stain is not paid yet");
+        }
         // Re-enter Microtomy so the tech can cut a new section from the existing block.
         pathologySample.setStatus(PathologyStatus.SLICING);
+        pathologySample.setSysUserId(curUserId);
+        update(pathologySample);
+    }
+
+    @Transactional
+    @Override
+    public void cancelSpecialStain(Integer pathologySampleId, Integer stainOrderId, String curUserId) {
+        PathologySample pathologySample = copyPathologySample(get(pathologySampleId));
+        if (pathologySample.getStatus() != PathologyStatus.ADDITIONAL_REQUEST) {
+            throw new SpecialStainOrderException(Code.IN_PROGRESS, "special stain is already in progress");
+        }
+        String stain = specialStainOrderService.cancel(stainOrderId, pathologySample.getSample(), curUserId)
+                .getStainName();
+        pathologySample.getRequests().stream()
+                .filter(r -> r.getStatus() == RequestStatus.OPENED && stain.equals(r.getValue())).findFirst()
+                .ifPresent(r -> r.setStatus(RequestStatus.CANCELLED));
+        for (int i = pathologySample.getTechniques().size() - 1; i >= 0; i--) {
+            PathologyTechnique technique = pathologySample.getTechniques().get(i);
+            if (technique.getType() == TechniqueType.TEXT && stain.equals(technique.getValue())) {
+                pathologySample.getTechniques().remove(i);
+                break;
+            }
+        }
+        if (pathologySample.getRequests().stream().noneMatch(r -> r.getStatus() == RequestStatus.OPENED)) {
+            pathologySample.setStatus(PathologyStatus.READY_PATHOLOGIST);
+        }
         pathologySample.setSysUserId(curUserId);
         update(pathologySample);
     }

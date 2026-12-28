@@ -260,6 +260,8 @@ public abstract class ConfigurationProperties {
         PATHOLOGY_SUPPLY_ORDER_ENABLED("pathologySupplyOrderEnabled", "text"), // when true, pathology and cytology
                                                                                // cases can order medical supplies in
                                                                                // OpenMRS
+        /** Order and bill in OpenMRS the special stains requested on a case. */
+        PATHOLOGY_SPECIAL_STAIN_BILLING_ENABLED("pathologyStainBillingEnabled", "text"),
         PATHOLOGY_ACCESSION_BY_SERVICE_CATEGORY("pathologyAccessionByCategory", "text"), // when true,
                                                                                          // histopathology and
                                                                                          // cytopathology cases

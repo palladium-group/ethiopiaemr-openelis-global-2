@@ -26,6 +26,7 @@ import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
+import org.openelisglobal.program.service.stain.SpecialStainOrderService;
 import org.openelisglobal.program.valueholder.pathology.PathologyCaseViewDisplayItem;
 import org.openelisglobal.program.valueholder.pathology.PathologyCaseViewDisplayItem.ReadRoundBean;
 import org.openelisglobal.program.valueholder.pathology.PathologyCaseViewDisplayItem.RequestDisplayBean;
@@ -55,6 +56,8 @@ public class PathologyDisplayServiceImpl implements PathologyDisplayService {
     private SampleHumanService sampleHumanService;
     @Autowired
     private PathologySampleService pathologySampleService;
+    @Autowired
+    private SpecialStainOrderService specialStainOrderService;
     @Autowired
     private AnalysisService analysisService;
     @Autowired
@@ -331,6 +334,7 @@ public class PathologyDisplayServiceImpl implements PathologyDisplayService {
                                 e.getStatus())
                         : new RequestDisplayBean(e.getValue(), e.getValue(), e.getStatus()))
                 .collect(Collectors.toList()));
+        displayItem.setSpecialStainOrders(specialStainOrderService.listForSample(pathologySample.getSample()));
         displayItem.setReads(pathologySample.getReads() == null ? new ArrayList<>()
                 : pathologySample.getReads().stream()
                         .sorted(Comparator.comparingInt(r -> r.getRoundNumber() == null ? 0 : r.getRoundNumber()))

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { InlineNotification } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import config from "../../config.json";
 import {
@@ -84,15 +85,26 @@ const DEFAULT_STAIN_TYPE = "H&E";
  * empty/unavailable. The live picker is dictionary-backed (see the PATHOLOGIST_REQUESTS fetch).
  */
 const SPECIAL_STAIN_OPTIONS = [
-  "PAS",
-  "Ziehl-Neelsen",
-  "Masson's Trichrome",
-  "GMS",
+  "Alcian Blue",
+  "Alcian Blue PAS",
+  "Brown Brenn",
   "Congo Red",
-  "Perls Prussian Blue",
-  "Reticulin",
+  "Giemsa",
+  "Grocott's Methenamine Silver",
+  "Iron Prussian Blue",
+  "Masson's Trichrome",
+  "Melanin Bleach",
   "Mucicarmine",
+  "PAS",
+  "Reticulin",
+  "Silver Stain",
+  "Toluidine Blue",
+  "Van Gieson Elastica",
+  "Van Gieson",
+  "Ziehl-Neelsen AFB",
 ];
+
+const STAIN_PAYMENT_CLEARED = new Set(["PAID", "EXEMPTED", "NOT_APPLICABLE"]);
 
 const cassetteSuffix = (index) => "A" + (index + 1);
 
@@ -152,6 +164,8 @@ function PathologyCaseWorkflowRail({
   const [selectedStains, setSelectedStains] = useState([]);
   const [requestingStain, setRequestingStain] = useState(false);
   const [startingStain, setStartingStain] = useState(false);
+  const [stainOrderBusy, setStainOrderBusy] = useState(false);
+  const [stainError, setStainError] = useState(null);
 
   const status = pathologySampleInfo?.status;
   const subtypeLabel = pathologySampleInfo?.subtype || "";
@@ -189,6 +203,13 @@ function PathologyCaseWorkflowRail({
   const reads = pathologySampleInfo?.reads || [];
   const openRequests = (pathologySampleInfo?.requests || []).filter(
     (r) => r.status === "OPENED",
+  );
+  /** Stains billed in OpenMRS; empty when billing is off or the case is not from OpenMRS. */
+  const stainOrders = (pathologySampleInfo?.specialStainOrders || []).filter(
+    (o) => o.status !== "CANCELLED",
+  );
+  const unpaidStainOrders = stainOrders.filter(
+    (o) => !STAIN_PAYMENT_CLEARED.has(o.paymentStatus),
   );
   /** Stain the tech is currently working (drives the label on newly cut slides). */
   const activeSpecialStain = openRequests.length
@@ -616,6 +637,7 @@ function PathologyCaseWorkflowRail({
             .finally(() => setSigningOut(false));
         } else {
           setSigningOut(false);
+          showStainError(response);
         }
       },
     );
@@ -633,20 +655,23 @@ function PathologyCaseWorkflowRail({
     );
   };
 
-  /** Pathologist asks for one or more special stains; keeps the case on the same accession. */
-  const requestSpecialStain = () => {
-    if (requestingStain || !isReadActive || selectedStains.length === 0) {
+  const showStainError = (response) => {
+    if (!response) {
+      setStainError("OPENMRS_UNAVAILABLE");
       return;
     }
-    setRequestingStain(true);
+    response
+      .json()
+      .then((body) => setStainError(body?.code || "UNKNOWN"))
+      .catch(() => setStainError("UNKNOWN"));
+  };
+
+  const postStainAction = (path, payload, setBusy, onDone) => {
+    setBusy(true);
+    setStainError(null);
     postToOpenElisServerFullResponse(
-      "/rest/pathology/caseView/" + pathologySampleId + "/requestSpecialStain",
-      JSON.stringify({
-        microscopyExam: microscopyDraft,
-        conclusionText: conclusionTextDraft,
-        conclusions: selectedConclusionIds,
-        specialStains: selectedStains,
-      }),
+      "/rest/pathology/caseView/" + pathologySampleId + path,
+      payload,
       (response) => {
         if (response && response.ok) {
           response
@@ -655,13 +680,34 @@ function PathologyCaseWorkflowRail({
               if (onCaseUpdated) {
                 onCaseUpdated(data);
               }
-              setSelectedStains([]);
+              if (onDone) {
+                onDone();
+              }
             })
-            .finally(() => setRequestingStain(false));
+            .finally(() => setBusy(false));
         } else {
-          setRequestingStain(false);
+          setBusy(false);
+          showStainError(response);
         }
       },
+    );
+  };
+
+  /** Pathologist asks for one or more special stains; keeps the case on the same accession. */
+  const requestSpecialStain = () => {
+    if (requestingStain || !isReadActive || selectedStains.length === 0) {
+      return;
+    }
+    postStainAction(
+      "/requestSpecialStain",
+      JSON.stringify({
+        microscopyExam: microscopyDraft,
+        conclusionText: conclusionTextDraft,
+        conclusions: selectedConclusionIds,
+        specialStains: selectedStains,
+      }),
+      setRequestingStain,
+      () => setSelectedStains([]),
     );
   };
 
@@ -670,26 +716,22 @@ function PathologyCaseWorkflowRail({
     if (startingStain || !isAdditionalRequest) {
       return;
     }
-    setStartingStain(true);
-    postToOpenElisServerFullResponse(
-      "/rest/pathology/caseView/" + pathologySampleId + "/startSpecialStain",
-      "{}",
-      (response) => {
-        if (response && response.ok) {
-          response
-            .json()
-            .then((data) => {
-              if (onCaseUpdated) {
-                onCaseUpdated(data);
-              }
-            })
-            .finally(() => setStartingStain(false));
-        } else {
-          setStartingStain(false);
-        }
-      },
-    );
+    postStainAction("/startSpecialStain", "{}", setStartingStain);
   };
+
+  const stainOrderAction = (path) => {
+    if (!stainOrderBusy) {
+      postStainAction("/specialStains/" + path, "{}", setStainOrderBusy);
+    }
+  };
+
+  // Payment may have arrived since the stain was requested.
+  useEffect(() => {
+    if (isAdditionalRequest && unpaidStainOrders.length > 0) {
+      stainOrderAction("checkPayment");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdditionalRequest, pathologySampleId]);
 
   const stepState = (stepId) => {
     if (stepId === "collection") {
@@ -1518,6 +1560,69 @@ function PathologyCaseWorkflowRail({
     );
   };
 
+  const renderUnpaidStains = () => {
+    if (unpaidStainOrders.length === 0) {
+      return null;
+    }
+    return (
+      <div className="pathology-special-stain-billing">
+        {unpaidStainOrders.map((order) => (
+          <div key={order.id} className="pathology-special-stain-pending">
+            <span>
+              {order.status === "FAILED" ? (
+                <FormattedMessage
+                  id="pathology.specialStain.notOrdered"
+                  values={{
+                    stain: order.stainName,
+                    reason: order.failureReason,
+                  }}
+                />
+              ) : (
+                <FormattedMessage
+                  id="pathology.specialStain.payment"
+                  values={{
+                    stain: order.stainName,
+                    status: intl.formatMessage({
+                      id:
+                        "eorder.payment.status." +
+                        (order.paymentStatus || "UNKNOWN"),
+                    }),
+                  }}
+                />
+              )}
+            </span>
+            {order.status !== "SENT" && (
+              <button
+                type="button"
+                className="pathology-btn pathology-btn--ghost pathology-btn--sm"
+                disabled={stainOrderBusy}
+                onClick={() => stainOrderAction(order.id + "/retry")}
+              >
+                <FormattedMessage id="pathology.specialStain.retry" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="pathology-btn pathology-btn--ghost pathology-btn--sm"
+              disabled={stainOrderBusy}
+              onClick={() => stainOrderAction(order.id + "/cancel")}
+            >
+              <FormattedMessage id="pathology.specialStain.cancel" />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="pathology-btn pathology-btn--primary pathology-btn--sm"
+          disabled={stainOrderBusy}
+          onClick={() => stainOrderAction("checkPayment")}
+        >
+          <FormattedMessage id="pathology.workflow.checkPayment" />
+        </button>
+      </div>
+    );
+  };
+
   const renderSpecialStainSection = ({ editable }) => {
     if (!editable && openRequests.length === 0) {
       return null;
@@ -1545,13 +1650,27 @@ function PathologyCaseWorkflowRail({
               <button
                 type="button"
                 className="pathology-btn pathology-btn--primary pathology-btn--sm"
-                disabled={startingStain}
+                disabled={startingStain || unpaidStainOrders.length > 0}
                 onClick={startSpecialStain}
               >
                 <FormattedMessage id="pathology.workflow.startSpecialStain" />
               </button>
             )}
           </div>
+        )}
+        {isAdditionalRequest && renderUnpaidStains()}
+        {stainError && (
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={intl.formatMessage({
+              id: "pathology.specialStain.error." + stainError,
+              defaultMessage: intl.formatMessage({
+                id: "pathology.specialStain.error.UNKNOWN",
+              }),
+            })}
+          />
         )}
         {editable && !isFrozen && (
           <>

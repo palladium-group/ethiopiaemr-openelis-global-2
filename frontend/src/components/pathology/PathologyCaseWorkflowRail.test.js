@@ -67,3 +67,64 @@ describe("PathologyCaseWorkflowRail payment hold", () => {
     expect(postToOpenElisServerFullResponse).not.toHaveBeenCalled();
   });
 });
+
+describe("PathologyCaseWorkflowRail special stain billing", () => {
+  const caseWith = (order) => ({
+    status: "ADDITIONAL_REQUEST",
+    labNumber: "26-000123",
+    requests: [{ id: "PAS", value: "PAS", status: "OPENED" }],
+    specialStainOrders: [{ id: 5, stainName: "PAS", status: "SENT", ...order }],
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test("holds an unpaid stain, re-checks payment and allows cancelling", () => {
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({
+        ok: false,
+        json: () => Promise.resolve({ code: "NOT_PAID" }),
+      }),
+    );
+    renderRail(caseWith({ paymentStatus: "PENDING" }));
+
+    expect(postToOpenElisServerFullResponse).toHaveBeenCalledWith(
+      "/rest/pathology/caseView/7/specialStains/checkPayment",
+      "{}",
+      expect.any(Function),
+    );
+    expect(screen.getByText("PAS: payment Pending")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Start special stain" }),
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel stain" }));
+    expect(postToOpenElisServerFullResponse).toHaveBeenLastCalledWith(
+      "/rest/pathology/caseView/7/specialStains/5/cancel",
+      "{}",
+      expect.any(Function),
+    );
+  });
+
+  test("shows why OpenMRS refused the order and offers to send it again", () => {
+    renderRail(
+      caseWith({ status: "FAILED", failureReason: "No payment method" }),
+    );
+
+    expect(
+      screen.getByText("PAS: not billed in OpenMRS (No payment method)"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send again" })).toBeVisible();
+  });
+
+  test("a paid stain can start", () => {
+    renderRail(caseWith({ paymentStatus: "PAID" }));
+
+    expect(
+      screen.getByRole("button", { name: "Start special stain" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Cancel stain" })).toBeNull();
+    expect(postToOpenElisServerFullResponse).not.toHaveBeenCalled();
+  });
+});

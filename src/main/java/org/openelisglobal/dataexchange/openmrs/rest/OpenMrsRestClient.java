@@ -10,6 +10,7 @@ import org.apache.http.HttpHeaders;
 import org.apache.http.HttpStatus;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpDelete;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.client.methods.HttpRequestBase;
@@ -65,6 +66,11 @@ public class OpenMrsRestClient {
             throw new OpenMrsRestException("Could not serialize OpenMRS request", e);
         }
         return execute(post);
+    }
+
+    /** Voids the resource; OpenMRS keeps it for audit. */
+    public void delete(String path) {
+        execute(new HttpDelete(url(path)));
     }
 
     private JsonNode execute(HttpRequestBase request) {

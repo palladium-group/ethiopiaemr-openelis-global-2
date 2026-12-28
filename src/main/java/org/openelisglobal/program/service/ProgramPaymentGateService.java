@@ -25,11 +25,14 @@ public class ProgramPaymentGateService {
     private OpenMrsPaymentVerificationService paymentVerificationService;
 
     public OpenMrsPaymentStatus checkPayment(Sample sample) {
-        if (!paymentConfiguration.isPathologyGateEnabled() || sample == null
-                || GenericValidator.isBlankOrNull(sample.getReferringId())) {
+        return checkOrderPayment(sample == null ? null : sample.getReferringId());
+    }
+
+    public OpenMrsPaymentStatus checkOrderPayment(String orderUuid) {
+        if (!paymentConfiguration.isPathologyGateEnabled() || GenericValidator.isBlankOrNull(orderUuid)) {
             return OpenMrsPaymentStatus.NOT_APPLICABLE;
         }
-        PaymentVerificationResult result = paymentVerificationService.verifyOrderPayment(sample.getReferringId(), true);
+        PaymentVerificationResult result = paymentVerificationService.verifyOrderPayment(orderUuid, true);
         return result.getStatus() == null ? OpenMrsPaymentStatus.UNKNOWN : result.getStatus();
     }
 

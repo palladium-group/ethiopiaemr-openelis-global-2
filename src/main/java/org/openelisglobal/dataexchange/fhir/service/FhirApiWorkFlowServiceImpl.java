@@ -55,6 +55,7 @@ import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.program.service.ProgramSampleImportService;
 import org.openelisglobal.program.service.ProgramService;
+import org.openelisglobal.program.service.stain.SpecialStainOrderService;
 import org.openelisglobal.program.valueholder.Program;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
@@ -71,6 +72,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
 
+    @Autowired
+    private SpecialStainOrderService specialStainOrderService;
     @Autowired
     private FhirContext fhirContext;
     @Autowired
@@ -477,6 +480,10 @@ public class FhirApiWorkFlowServiceImpl implements FhirApiWorkflowService {
                 String taskId = remoteTask.getIdElement().getIdPart();
                 String serviceRequestId = serviceRequest.getIdElement().getIdPart();
                 if (runServiceRequestImportSafely(taskId, serviceRequestId, () -> {
+                    if (specialStainOrderService.isStainOrder(serviceRequestId)) {
+                        // Ordered from a case here only to bill the stain; the case already exists.
+                        return true;
+                    }
                     TaskInterpreter interpreter = SpringContext.getBean(TaskInterpreter.class);
                     // Interpret once per ServiceRequest; program routing and the electronic-order
                     // path
