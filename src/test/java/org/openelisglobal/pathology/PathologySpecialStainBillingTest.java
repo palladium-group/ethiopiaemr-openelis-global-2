@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,16 +18,26 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import javax.xml.parsers.DocumentBuilderFactory;
+import org.hl7.fhir.r4.model.Task;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
+import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceServiceImpl.FhirOperations;
+import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.dataexchange.openmrs.OpenMrsPaymentStatus;
 import org.openelisglobal.dataexchange.openmrs.PaymentVerificationResult;
 import org.openelisglobal.dataexchange.openmrs.rest.OpenMrsRestClient;
@@ -39,6 +50,8 @@ import org.openelisglobal.program.service.stain.SpecialStainOrderException.Code;
 import org.openelisglobal.program.service.stain.SpecialStainOrderService;
 import org.openelisglobal.program.valueholder.pathology.PathologySample.PathologyStatus;
 import org.openelisglobal.program.valueholder.stain.ProgramStainOrder;
+import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
@@ -63,6 +76,12 @@ public class PathologySpecialStainBillingTest extends BaseWebContextSensitiveTes
     private ProgramStainOrderService stainOrderService;
     @Autowired
     private DataSource dataSource;
+    @Autowired
+    private SampleService sampleService;
+    @Autowired
+    private IStatusService statusService;
+    @Autowired
+    private FhirTransformService fhirTransformService;
 
     private JdbcTemplate jdbcTemplate;
     private Object target;
@@ -196,14 +215,74 @@ public class PathologySpecialStainBillingTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void signOutPush_completesTheStainOrdersSentToOpenMrs() throws Exception {
+        ProgramStainOrder order = new ProgramStainOrder();
+        order.setSample(pathologySampleService.get(CASE_ID).getSample());
+        order.setStainName("Giemsa");
+        order.setOrderUuid("44444444-aaaa-4bbb-8ccc-555555555555");
+        order.setStatus(ProgramStainOrder.Status.SENT);
+        order.setPaymentStatus(OpenMrsPaymentStatus.PAID);
+        order.setSysUserId(USER_ID);
+        stainOrderService.insert(order);
+        // The result push needs the case's patient.
+        jdbcTemplate.update("INSERT INTO person (id, last_name, first_name, lastupdated)"
+                + " VALUES (9301, 'Stain', 'Test', now()) ON CONFLICT (id) DO NOTHING");
+        jdbcTemplate.update("INSERT INTO patient (id, person_id, lastupdated)"
+                + " VALUES (9301, 9301, now()) ON CONFLICT (id) DO NOTHING");
+        jdbcTemplate.update("DELETE FROM sample_human WHERE samp_id = ?", Integer.valueOf(sampleId));
+        jdbcTemplate.update(
+                "INSERT INTO sample_human (id, samp_id, patient_id, lastupdated)" + " VALUES (9301, ?, 9301, now())",
+                Integer.valueOf(sampleId));
+
+        Object transform = AopTestUtils.getUltimateTargetObject(fhirTransformService);
+        Object originalPersistance = ReflectionTestUtils.getField(transform, "fhirPersistanceService");
+        FhirPersistanceService persistance = mock(FhirPersistanceService.class);
+        Task stainTask = new Task();
+        stainTask.setId("stain-task");
+        stainTask.setStatus(Task.TaskStatus.ACCEPTED);
+        when(persistance.getTaskBasedOnServiceRequest(anyString())).thenReturn(Optional.empty());
+        when(persistance.getTaskBasedOnServiceRequest(order.getOrderUuid())).thenReturn(Optional.of(stainTask));
+        when(persistance.getServiceRequestByReferingId(anyString())).thenReturn(Optional.empty());
+        ReflectionTestUtils.setField(transform, "fhirPersistanceService", persistance);
+        try {
+            // Other test classes load fixtures that replace status_of_sample, so make sure
+            // the "Testing finished" order status exists and the status cache sees it.
+            jdbcTemplate.update("INSERT INTO status_of_sample (id, description, code, status_type, lastupdated, name,"
+                    + " display_key, is_active) SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM status_of_sample),"
+                    + " 'All tests have been run on this order', 1, 'ORDER', now(), 'Testing finished',"
+                    + " 'status.sample.finished', 'Y' WHERE NOT EXISTS (SELECT 1 FROM status_of_sample"
+                    + " WHERE name = 'Testing finished' AND status_type = 'ORDER')");
+            statusService.refreshCache();
+            // What sign-out pushes after its commit: the case, now finished.
+            jdbcTemplate.update("UPDATE sample SET status_id = ? WHERE id = ?",
+                    Integer.valueOf(statusService.getStatusID(OrderStatus.Finished)), Integer.valueOf(sampleId));
+            Sample finished = sampleService.get(sampleId);
+            fhirTransformService.transformPersistResultValidationFhirObjects(new ArrayList<>(), new ArrayList<>(),
+                    new ArrayList<>(), new ArrayList<>(), new ArrayList<>(List.of(finished)), new ArrayList<>(), "m",
+                    "c", List.of(), "g");
+
+            ArgumentCaptor<FhirOperations> pushed = ArgumentCaptor.forClass(FhirOperations.class);
+            verify(persistance, timeout(10000)).createUpdateFhirResourcesInFhirStore(pushed.capture());
+            Map<?, ?> updates = (Map<?, ?>) ReflectionTestUtils.getField(pushed.getValue(), "updateResources");
+            assertTrue("pushed: " + updates.keySet(), updates.containsKey("Task/stain-task"));
+            assertEquals(Task.TaskStatus.COMPLETED, stainTask.getStatus());
+        } finally {
+            ReflectionTestUtils.setField(transform, "fhirPersistanceService", originalPersistance);
+            jdbcTemplate.update("DELETE FROM sample_human WHERE id = 9301");
+        }
+    }
+
+    @Test
     public void officialStainListIsActive_andRoutineHAndEIsNot() throws Exception {
         // Other tests' datasets empty the dictionary tables, so start from a known
         // state here.
         Integer category = pathologistRequestsCategory();
-        jdbcTemplate.update(
-                "INSERT INTO dictionary (id, is_active, lastupdated, dict_entry, dictionary_category_id)"
-                        + " VALUES (nextval('dictionary_seq'), 'Y', now(), 'Stain Haematoxylin and Eosin', ?)",
-                category);
+        jdbcTemplate.update("INSERT INTO dictionary (id, is_active, lastupdated, dict_entry, dictionary_category_id)"
+                + " SELECT nextval('dictionary_seq'), 'Y', now(), 'Stain Haematoxylin and Eosin', ?"
+                + " WHERE NOT EXISTS (SELECT 1 FROM dictionary WHERE dictionary_category_id = ?"
+                + " AND dict_entry = 'Stain Haematoxylin and Eosin')", category, category);
+        jdbcTemplate.update("UPDATE dictionary SET is_active = 'Y' WHERE dictionary_category_id = ?"
+                + " AND dict_entry = 'Stain Haematoxylin and Eosin'", category);
 
         jdbcTemplate.execute(changeSetSql("046-official-special-stain-list"));
 

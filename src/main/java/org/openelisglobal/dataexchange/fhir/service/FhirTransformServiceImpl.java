@@ -103,6 +103,8 @@ import org.openelisglobal.patient.action.bean.PatientManagementInfo;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
+import org.openelisglobal.program.service.stain.ProgramStainOrderService;
+import org.openelisglobal.program.valueholder.stain.ProgramStainOrder;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
@@ -135,6 +137,8 @@ public class FhirTransformServiceImpl implements FhirTransformService {
 
     @Autowired
     private FhirConfig fhirConfig;
+    @Autowired
+    private ProgramStainOrderService stainOrderService;
     @Autowired
     private ElectronicOrderService electronicOrderService;
     @Autowired
@@ -532,6 +536,37 @@ public class FhirTransformServiceImpl implements FhirTransformService {
         if (useReferral) {
             referralSetService.createSaveReferralSetsSamplePatientEntry(referralItems, updateData);
         }
+    }
+
+    /**
+     * Special stains ordered from this case each have their own OpenMRS order. When
+     * the case is signed out they are done too: complete each stain's Task and give
+     * its ServiceRequest the lab number, which is what OpenMRS's lab sync needs to
+     * mark the order completed. Stains that never reached OpenMRS or were cancelled
+     * are left alone.
+     */
+    List<Resource> completedStainOrderResources(Sample sample) {
+        List<Resource> resources = new ArrayList<>();
+        for (ProgramStainOrder stainOrder : stainOrderService.getBySampleId(sample.getId())) {
+            if (stainOrder.getStatus() != ProgramStainOrder.Status.SENT) {
+                continue;
+            }
+            Optional<Task> stainTask = fhirPersistanceService.getTaskBasedOnServiceRequest(stainOrder.getOrderUuid());
+            if (stainTask.isEmpty()) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "completedStainOrderResources",
+                        "no Task synced yet for special stain order " + stainOrder.getOrderUuid()
+                                + "; it stays open in OpenMRS");
+                continue;
+            }
+            stainTask.get().setStatus(TaskStatus.COMPLETED);
+            resources.add(stainTask.get());
+            fhirPersistanceService.getServiceRequestByReferingId(stainOrder.getOrderUuid())
+                    .ifPresent(serviceRequest -> {
+                        updateReferringServiceRequestWithSampleInfo(sample, serviceRequest);
+                        resources.add(serviceRequest);
+                    });
+        }
+        return resources;
     }
 
     private void updateReferringTaskWithTaskInfo(Task referringTask, Task task) {
@@ -1579,6 +1614,11 @@ public class FhirTransformServiceImpl implements FhirTransformService {
                                 referingServiceRequest.get());
                         this.addToOperations(fhirOperations, tempIdGenerator, referingServiceRequest.get());
                     }
+                }
+            }
+            if (TaskStatus.COMPLETED.equals(task.getStatus())) {
+                for (Resource stainOrderResource : completedStainOrderResources(sample)) {
+                    this.addToOperations(fhirOperations, tempIdGenerator, stainOrderResource);
                 }
             }
             this.addToOperations(fhirOperations, tempIdGenerator, task);
