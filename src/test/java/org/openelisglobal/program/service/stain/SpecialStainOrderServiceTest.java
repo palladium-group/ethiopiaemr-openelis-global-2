@@ -365,7 +365,7 @@ public class SpecialStainOrderServiceTest {
     }
 
     private void enabled(boolean on) {
-        when(configurationProperties.isPropertyValueEqual(Property.PATHOLOGY_SPECIAL_STAIN_BILLING_ENABLED, "true"))
+        when(configurationProperties.isPropertyValueEqual(Property.PATHOLOGY_PAYMENT_GATE_ENABLED, "true"))
                 .thenReturn(on);
     }
 

@@ -210,7 +210,7 @@ function PathologyCaseWorkflowRail({
   const openRequests = (pathologySampleInfo?.requests || []).filter(
     (r) => r.status === "OPENED",
   );
-  /** Stains billed in OpenMRS; empty when billing is off or the case is not from OpenMRS. */
+  /** Stains billed in OpenMRS; empty when the payment gate is off or the case is not from OpenMRS. */
   const stainOrders = (pathologySampleInfo?.specialStainOrders || []).filter(
     (o) => o.status !== "CANCELLED",
   );

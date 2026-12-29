@@ -110,8 +110,7 @@ public class PathologySpecialStainBillingTest extends BaseWebContextSensitiveTes
         gate = mock(ProgramPaymentGateService.class);
         client = mock(OpenMrsRestClient.class);
         ConfigurationProperties configuration = mock(ConfigurationProperties.class);
-        when(configuration.isPropertyValueEqual(Property.PATHOLOGY_SPECIAL_STAIN_BILLING_ENABLED, "true"))
-                .thenReturn(true);
+        when(configuration.isPropertyValueEqual(Property.PATHOLOGY_PAYMENT_GATE_ENABLED, "true")).thenReturn(true);
         ReflectionTestUtils.setField(target, "paymentGateService", gate);
         ReflectionTestUtils.setField(target, "openMrsRestClient", client);
         ReflectionTestUtils.setField(target, "configurationProperties", configuration);

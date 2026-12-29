@@ -126,4 +126,13 @@
         </rollback>
     </changeSet>
 
+    <!-- Stains now follow pathologyPaymentGateEnabled, so their own switch is no longer read. -->
+    <changeSet id="046-remove-stain-billing-config" author="special-stain-billing">
+        <comment>special stains are billed when the pathology payment gate is on; drop pathologyStainBillingEnabled</comment>
+        <delete schemaName="clinlims" tableName="site_information">
+            <where>name = 'pathologyStainBillingEnabled'</where>
+        </delete>
+        <rollback/>
+    </changeSet>
+
 </databaseChangeLog>

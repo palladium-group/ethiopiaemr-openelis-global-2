@@ -108,10 +108,12 @@ public class SpecialStainOrderService {
     private int cancelCheckMinutes;
 
     /**
-     * Cases entered in OpenELIS have no OpenMRS order, so nothing to bill against.
+     * Stains are billed only where the pathology payment gate is on, so they are
+     * paid like the case itself. Cases entered in OpenELIS have no OpenMRS order,
+     * so nothing to bill against.
      */
     public boolean appliesTo(Sample sample) {
-        return configurationProperties.isPropertyValueEqual(Property.PATHOLOGY_SPECIAL_STAIN_BILLING_ENABLED, "true")
+        return configurationProperties.isPropertyValueEqual(Property.PATHOLOGY_PAYMENT_GATE_ENABLED, "true")
                 && sample != null && !GenericValidator.isBlankOrNull(sample.getReferringId());
     }
 
