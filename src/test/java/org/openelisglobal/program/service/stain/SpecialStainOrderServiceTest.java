@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -65,6 +66,8 @@ public class SpecialStainOrderServiceTest {
     private SpecialStainOrderService service;
 
     private static final int CHECK_MINUTES = 5;
+    /** The content's concept for PAS, so the bill line names the stain. */
+    private static final String PAS_CONCEPT = "c6000011-6666-4a2b-8c3d-0e1f2a3b4c11";
 
     private final List<ProgramStainOrder> rows = new ArrayList<>();
     private final List<ProgramStainOrder> awaitingCheck = new ArrayList<>();
@@ -138,9 +141,51 @@ public class SpecialStainOrderServiceTest {
         assertEquals("testorder", payload.getValue().get("type"));
         assertEquals("pat", payload.getValue().get("patient"));
         assertEquals("enc", payload.getValue().get("encounter"));
-        assertEquals("stain-concept", payload.getValue().get("concept"));
+        assertEquals(PAS_CONCEPT, payload.getValue().get("concept"));
         assertTrue(((String) payload.getValue().get("instructions")).startsWith("PAS (Requested via OpenELIS by"));
         assertEquals(Status.SENT, order.getStatus());
+    }
+
+    @Test
+    public void eachOfficialStainIsOrderedWithItsOwnConcept() {
+        assertEquals(17, SpecialStainOrderService.DEFAULT_STAIN_CONCEPTS.size());
+        assertEquals("c6000001-6666-4a2b-8c3d-0e1f2a3b4c01", sentConcept("Alcian Blue"));
+        assertEquals("c6000006-6666-4a2b-8c3d-0e1f2a3b4c06", sentConcept("Grocott's Methenamine Silver"));
+        assertEquals("c6000017-6666-4a2b-8c3d-0e1f2a3b4c17", sentConcept("Ziehl-Neelsen AFB"));
+    }
+
+    @Test
+    public void stainNameIsMatchedIgnoringCaseAndSpaces() {
+        assertEquals(PAS_CONCEPT, sentConcept("  pas "));
+    }
+
+    @Test
+    public void aStainWithNoConceptOfItsOwnIsOrderedAsTheGenericSpecialStain() {
+        assertEquals("stain-concept", sentConcept("Some Retired Stain"));
+    }
+
+    @Test
+    public void theSettingOverridesOrAddsStainConcepts() {
+        ReflectionTestUtils.setField(service, "stainConceptUuids",
+                " PAS = site-pas ; New Stain=site-new;broken entry;Giemsa= ");
+
+        assertEquals("site-pas", sentConcept("PAS"));
+        assertEquals("site-new", sentConcept("new stain"));
+        assertEquals("c6000005-6666-4a2b-8c3d-0e1f2a3b4c05", sentConcept("Giemsa"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private String sentConcept(String stainName) {
+        rows.clear();
+        ProgramStainOrder order = row(Status.PENDING);
+        order.setStainName(stainName);
+        clearInvocations(client);
+
+        service.sendPending(sample, "1001");
+
+        ArgumentCaptor<Map<String, Object>> payload = ArgumentCaptor.forClass(Map.class);
+        verify(client).post(eq("order"), payload.capture());
+        return (String) payload.getValue().get("concept");
     }
 
     @Test

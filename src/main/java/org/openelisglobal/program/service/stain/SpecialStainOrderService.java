@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -46,6 +47,29 @@ public class SpecialStainOrderService {
      */
     private static final String SYSTEM_USER_ID = "1";
 
+    /**
+     * The official stains and their order concepts in the EthiopiaEMR content. Each
+     * concept has its own billable service, so the bill line names the stain.
+     */
+    static final Map<String, String> DEFAULT_STAIN_CONCEPTS = Map.ofEntries(
+            Map.entry("Alcian Blue", "c6000001-6666-4a2b-8c3d-0e1f2a3b4c01"),
+            Map.entry("Alcian Blue PAS", "c6000002-6666-4a2b-8c3d-0e1f2a3b4c02"),
+            Map.entry("Brown Brenn", "c6000003-6666-4a2b-8c3d-0e1f2a3b4c03"),
+            Map.entry("Congo Red", "c6000004-6666-4a2b-8c3d-0e1f2a3b4c04"),
+            Map.entry("Giemsa", "c6000005-6666-4a2b-8c3d-0e1f2a3b4c05"),
+            Map.entry("Grocott's Methenamine Silver", "c6000006-6666-4a2b-8c3d-0e1f2a3b4c06"),
+            Map.entry("Iron Prussian Blue", "c6000007-6666-4a2b-8c3d-0e1f2a3b4c07"),
+            Map.entry("Masson's Trichrome", "c6000008-6666-4a2b-8c3d-0e1f2a3b4c08"),
+            Map.entry("Melanin Bleach", "c6000009-6666-4a2b-8c3d-0e1f2a3b4c09"),
+            Map.entry("Mucicarmine", "c6000010-6666-4a2b-8c3d-0e1f2a3b4c10"),
+            Map.entry("PAS", "c6000011-6666-4a2b-8c3d-0e1f2a3b4c11"),
+            Map.entry("Reticulin", "c6000012-6666-4a2b-8c3d-0e1f2a3b4c12"),
+            Map.entry("Silver Stain", "c6000013-6666-4a2b-8c3d-0e1f2a3b4c13"),
+            Map.entry("Toluidine Blue", "c6000014-6666-4a2b-8c3d-0e1f2a3b4c14"),
+            Map.entry("Van Gieson Elastica", "c6000015-6666-4a2b-8c3d-0e1f2a3b4c15"),
+            Map.entry("Van Gieson", "c6000016-6666-4a2b-8c3d-0e1f2a3b4c16"),
+            Map.entry("Ziehl-Neelsen AFB", "c6000017-6666-4a2b-8c3d-0e1f2a3b4c17"));
+
     @Autowired
     private OpenMrsRestClient openMrsRestClient;
     @Autowired
@@ -67,6 +91,13 @@ public class SpecialStainOrderService {
 
     @Value("${org.openelisglobal.openmrs.specialStain.conceptUuid:b1a7f0c5-9d34-4e51-8a26-1c2d3e4f5a63}")
     private String conceptUuid;
+
+    /**
+     * Extra or different stain concepts, as {@code Stain name=concept uuid} entries
+     * separated by semicolons. They take precedence over the defaults.
+     */
+    @Value("${org.openelisglobal.openmrs.specialStain.conceptUuids:}")
+    private String stainConceptUuids;
 
     /**
      * How long a cancelled order keeps being checked. OpenMRS's lab sync runs every
@@ -259,11 +290,33 @@ public class SpecialStainOrderService {
         payload.put("encounter", context.encounterUuid);
         payload.put("careSetting", careSettingUuid);
         payload.put("orderer", ordererProviderUuid);
-        payload.put("concept", conceptUuid);
+        payload.put("concept", conceptFor(order.getStainName()));
         payload.put("urgency", "ROUTINE");
         payload.put("instructions", order.getStainName() + " (Requested via OpenELIS by " + requester + ", lab no. "
                 + order.getSample().getAccessionNumber() + ")");
         return payload;
+    }
+
+    /**
+     * The stain's own concept; a stain with none (such as one no longer on the
+     * official list) is billed as the generic special stain.
+     */
+    private String conceptFor(String stainName) {
+        Map<String, String> concepts = new LinkedHashMap<>();
+        DEFAULT_STAIN_CONCEPTS.forEach((name, uuid) -> concepts.put(normalize(name), uuid));
+        if (!GenericValidator.isBlankOrNull(stainConceptUuids)) {
+            for (String entry : stainConceptUuids.split(";")) {
+                String[] parts = entry.split("=", 2);
+                if (parts.length == 2 && !parts[0].isBlank() && !parts[1].isBlank()) {
+                    concepts.put(normalize(parts[0]), parts[1].trim());
+                }
+            }
+        }
+        return concepts.getOrDefault(normalize(stainName), conceptUuid);
+    }
+
+    private static String normalize(String stainName) {
+        return stainName == null ? "" : stainName.trim().toLowerCase(Locale.ROOT);
     }
 
     private OrderContext resolveContext(Sample sample) {
