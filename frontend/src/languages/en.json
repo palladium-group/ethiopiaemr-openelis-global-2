@@ -2057,7 +2057,7 @@
   "pathology.specialStain.error.NOT_PAID": "The special stain is not paid yet.",
   "pathology.specialStain.error.ALREADY_PAID": "This special stain is already paid or exempted and cannot be cancelled here.",
   "pathology.specialStain.error.PAYMENT_UNKNOWN": "The payment status is not known yet, so the stain cannot be cancelled. Please try again shortly.",
-  "pathology.specialStain.error.UNPAID_STAIN_OPEN": "A requested special stain is not paid. Cancel it before signing out.",
+  "pathology.specialStain.error.UNPAID_STAIN_OPEN": "A requested special stain is not paid or not billed in OpenMRS. Before signing out, cancel it, or send again a stain that was not billed.",
   "pathology.specialStain.error.IN_PROGRESS": "The special stain is already in progress.",
   "pathology.specialStain.error.NOT_FOUND": "The special stain order was not found.",
   "pathology.specialStain.error.ALREADY_REQUESTED": "This special stain is already requested on the case.",

@@ -147,6 +147,25 @@ public class SpecialStainOrderServiceTest {
     }
 
     @Test
+    public void checkPayments_neverClearsAStainThatOpenMrsHasNotAccepted_evenWithTheGateOff() {
+        ProgramStainOrder failed = row(Status.FAILED);
+        when(gate.checkOrderPayment(anyString())).thenReturn(OpenMrsPaymentStatus.NOT_APPLICABLE);
+
+        assertFalse(service.checkPayments(sample, "1001"));
+        verify(gate, never()).checkOrderPayment(anyString());
+        assertNull(failed.getPaymentStatus());
+    }
+
+    @Test
+    public void checkPayments_withTheGateOff_clearsASentStain() {
+        ProgramStainOrder sent = row(Status.SENT);
+        when(gate.checkOrderPayment(STAIN_ORDER)).thenReturn(OpenMrsPaymentStatus.NOT_APPLICABLE);
+
+        assertTrue(service.checkPayments(sample, "1001"));
+        assertEquals(OpenMrsPaymentStatus.NOT_APPLICABLE, sent.getPaymentStatus());
+    }
+
+    @Test
     public void eachOfficialStainIsOrderedWithItsOwnConcept() {
         assertEquals(17, SpecialStainOrderService.DEFAULT_STAIN_CONCEPTS.size());
         assertEquals("c6000001-6666-4a2b-8c3d-0e1f2a3b4c01", sentConcept("Alcian Blue"));

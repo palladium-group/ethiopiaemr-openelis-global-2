@@ -237,6 +237,12 @@ public class SpecialStainOrderService {
             if (order.getStatus() == Status.CANCELLED || isPaid(order)) {
                 continue;
             }
+            if (order.getStatus() != Status.SENT) {
+                // Not in OpenMRS yet, so not billed: it must be sent again or cancelled,
+                // whether or not payment is enforced.
+                clear = false;
+                continue;
+            }
             OpenMrsPaymentStatus status = paymentGateService.checkOrderPayment(order.getOrderUuid());
             if (status != order.getPaymentStatus()) {
                 order.setPaymentStatus(status);

@@ -128,6 +128,39 @@ describe("PathologyCaseWorkflowRail special stain billing", () => {
     expect(postToOpenElisServerFullResponse).not.toHaveBeenCalled();
   });
 
+  test("a stain OpenMRS did not accept stays shown and holds the start, even with the gate off", () => {
+    renderRail(
+      caseWith({
+        status: "FAILED",
+        failureReason: "No payment method",
+        paymentStatus: "NOT_APPLICABLE",
+      }),
+    );
+
+    expect(
+      screen.getByText("PAS: not billed in OpenMRS (No payment method)"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send again" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Start special stain" }),
+    ).toBeDisabled();
+  });
+
+  test("a network failure shows an error instead of crashing", async () => {
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback({ ok: false, status: 0 }),
+    );
+    renderRail(caseWith({ paymentStatus: "PENDING" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel stain" }));
+
+    expect(
+      await screen.findByText(
+        "The action could not be completed. Please try again.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("a stain already requested on the case cannot be picked again", () => {
     renderRail(caseWith({ paymentStatus: "PENDING" }));
 

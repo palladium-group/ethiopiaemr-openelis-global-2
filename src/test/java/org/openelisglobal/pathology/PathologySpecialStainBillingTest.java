@@ -330,8 +330,15 @@ public class PathologySpecialStainBillingTest extends BaseWebContextSensitiveTes
         throw new IllegalStateException("changeset not found: " + changeSetId);
     }
 
+    /** Requests the stains and, like the real request, has OpenMRS accept them. */
     private void request(String... stains) {
         pathologySampleService.requestSpecialStains(CASE_ID, "m", "c", List.of(), List.of(stains), USER_ID);
+        for (ProgramStainOrder order : orders()) {
+            if (order.getStatus() == ProgramStainOrder.Status.PENDING) {
+                order.setStatus(ProgramStainOrder.Status.SENT);
+                stainOrderService.update(order);
+            }
+        }
     }
 
     private List<ProgramStainOrder> orders() {

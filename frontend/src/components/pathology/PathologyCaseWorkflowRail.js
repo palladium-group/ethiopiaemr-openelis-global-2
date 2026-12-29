@@ -214,8 +214,10 @@ function PathologyCaseWorkflowRail({
   const stainOrders = (pathologySampleInfo?.specialStainOrders || []).filter(
     (o) => o.status !== "CANCELLED",
   );
+  // A stain OpenMRS has not accepted is not billed, so it holds the case even
+  // when payment is not enforced.
   const unpaidStainOrders = stainOrders.filter(
-    (o) => !STAIN_PAYMENT_CLEARED.has(o.paymentStatus),
+    (o) => o.status !== "SENT" || !STAIN_PAYMENT_CLEARED.has(o.paymentStatus),
   );
   /** Stain the tech is currently working (drives the label on newly cut slides). */
   const activeSpecialStain = openRequests.length
@@ -669,6 +671,11 @@ function PathologyCaseWorkflowRail({
   const showStainError = (response) => {
     if (!response) {
       setStainError("OPENMRS_UNAVAILABLE");
+      return;
+    }
+    // OpenELIS itself was not reached (network failure): there is no body to read.
+    if (typeof response.json !== "function") {
+      setStainError("UNKNOWN");
       return;
     }
     response
