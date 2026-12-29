@@ -160,6 +160,9 @@ public abstract class ConfigurationProperties {
         // identified
         ACCESSION_NUMBER_PREFIX("Accession number prefix", "text"), // If SITEYEARNUM is the format then this is the
                                                                     // prefix
+        LEGACY_ACCESSION_NUMBER_PREFIXES("legacyAccessionNumberPrefixes", "text"), // comma-separated SITEYEARNUM
+                                                                                   // prefixes no longer issued
+                                                                                   // whose numbers stay valid
         NOTE_EXTERNAL_ONLY_FOR_VALIDATION("validationOnlyNotesAreExternal", "text"), // If true then only validation
                                                                                      // notes will
         // be on patient report
