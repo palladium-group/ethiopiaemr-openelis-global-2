@@ -105,6 +105,12 @@ const SPECIAL_STAIN_OPTIONS = [
 ];
 
 const STAIN_PAYMENT_CLEARED = new Set(["PAID", "EXEMPTED", "NOT_APPLICABLE"]);
+/**
+ * OpenELIS reads a stain's payment from the order's FHIR copy, which OpenMRS
+ * publishes some seconds after the order is placed; until then it is unknown.
+ */
+const STAIN_PAYMENT_RECHECK_MS = 5000;
+const STAIN_PAYMENT_RECHECKS = 6;
 
 const cassetteSuffix = (index) => "A" + (index + 1);
 
@@ -732,6 +738,33 @@ function PathologyCaseWorkflowRail({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdditionalRequest, pathologySampleId]);
+
+  /** Sent stains whose payment OpenMRS has not published yet (e.g. just requested). */
+  const unknownPaymentStainIds = stainOrders
+    .filter(
+      (o) =>
+        o.status === "SENT" &&
+        (!o.paymentStatus || o.paymentStatus === "UNKNOWN"),
+    )
+    .map((o) => o.id)
+    .join(",");
+
+  // Check again for a short while, so the status shows without a click.
+  useEffect(() => {
+    if (!unknownPaymentStainIds) {
+      return undefined;
+    }
+    let checks = 0;
+    const timer = setInterval(() => {
+      checks += 1;
+      postStainAction("/specialStains/checkPayment", "{}", setStainOrderBusy);
+      if (checks >= STAIN_PAYMENT_RECHECKS) {
+        clearInterval(timer);
+      }
+    }, STAIN_PAYMENT_RECHECK_MS);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unknownPaymentStainIds, pathologySampleId]);
 
   const stepState = (stepId) => {
     if (stepId === "collection") {

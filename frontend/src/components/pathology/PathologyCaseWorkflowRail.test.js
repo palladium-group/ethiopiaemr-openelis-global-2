@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import PathologyCaseWorkflowRail from "./PathologyCaseWorkflowRail";
@@ -126,5 +126,78 @@ describe("PathologyCaseWorkflowRail special stain billing", () => {
     ).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Cancel stain" })).toBeNull();
     expect(postToOpenElisServerFullResponse).not.toHaveBeenCalled();
+  });
+
+  describe("a stain whose payment is not known yet", () => {
+    const stainPaymentChecks = () =>
+      postToOpenElisServerFullResponse.mock.calls.filter(
+        ([url]) =>
+          url === "/rest/pathology/caseView/7/specialStains/checkPayment",
+      ).length;
+
+    const advance = async (ms) => {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      postToOpenElisServerFullResponse.mockImplementation(
+        (url, body, callback) =>
+          callback({ ok: true, json: () => Promise.resolve({}) }),
+      );
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    test("is checked again every 5 seconds, at most 6 more times", async () => {
+      renderRail(caseWith({ paymentStatus: null }));
+      expect(stainPaymentChecks()).toBe(1);
+
+      await advance(4999);
+      expect(stainPaymentChecks()).toBe(1);
+      await advance(1);
+      expect(stainPaymentChecks()).toBe(2);
+
+      for (let i = 0; i < 10; i++) {
+        await advance(5000);
+      }
+      expect(stainPaymentChecks()).toBe(7);
+    });
+
+    test("an UNKNOWN status is checked again too", async () => {
+      renderRail(caseWith({ paymentStatus: "UNKNOWN" }));
+
+      await advance(5000);
+      expect(stainPaymentChecks()).toBe(2);
+    });
+
+    test("stops once the status is known", async () => {
+      const { rerender } = renderRail(caseWith({ paymentStatus: null }));
+      await advance(5000);
+      expect(stainPaymentChecks()).toBe(2);
+
+      rerender(
+        <IntlProvider locale="en" messages={messages}>
+          <PathologyCaseWorkflowRail
+            pathologySampleId={7}
+            pathologySampleInfo={caseWith({ paymentStatus: "PENDING" })}
+            onCaseUpdated={() => {}}
+          />
+        </IntlProvider>,
+      );
+      await advance(30000);
+      expect(stainPaymentChecks()).toBe(2);
+    });
+
+    test("a known unpaid status is not polled", async () => {
+      renderRail(caseWith({ paymentStatus: "PENDING" }));
+
+      await advance(30000);
+      expect(stainPaymentChecks()).toBe(1);
+    });
   });
 });
