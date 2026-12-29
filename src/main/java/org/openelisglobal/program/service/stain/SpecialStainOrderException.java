@@ -24,7 +24,12 @@ public class SpecialStainOrderException extends IllegalArgumentException {
         /** The case cannot be signed out while an unpaid stain is open. */
         UNPAID_STAIN_OPEN,
         /** The stain is already being cut or stained. */
-        IN_PROGRESS, NOT_FOUND
+        IN_PROGRESS, NOT_FOUND,
+        /**
+         * The stain already has an open request on the case, so it would be billed
+         * twice.
+         */
+        ALREADY_REQUESTED
     }
 
     private final Code code;

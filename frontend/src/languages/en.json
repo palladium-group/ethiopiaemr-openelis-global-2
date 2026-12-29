@@ -2060,6 +2060,7 @@
   "pathology.specialStain.error.UNPAID_STAIN_OPEN": "A requested special stain is not paid. Cancel it before signing out.",
   "pathology.specialStain.error.IN_PROGRESS": "The special stain is already in progress.",
   "pathology.specialStain.error.NOT_FOUND": "The special stain order was not found.",
+  "pathology.specialStain.error.ALREADY_REQUESTED": "This special stain is already requested on the case.",
   "pathology.specialStain.error.UNKNOWN": "The action could not be completed. Please try again.",
   "pathology.workflow.requestSpecialStain": "Request special stain",
   "pathology.workflow.requestSpecialStainLabel": "Request special stain (applied to the existing block)",

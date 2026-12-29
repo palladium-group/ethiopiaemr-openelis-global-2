@@ -238,14 +238,19 @@ function PathologyCaseWorkflowRail({
     pathologySampleId,
   ]);
 
+  // Compared by value: every reply (e.g. a payment re-check) carries a new copy
+  // of the list, which must not reset what the pathologist is typing.
+  const savedConclusionIds = (pathologySampleInfo?.conclusions || [])
+    .map((c) => c.id)
+    .filter(Boolean)
+    .join(",");
+
   useEffect(() => {
     if (isReadActive || isReadDone) {
       setMicroscopyDraft(pathologySampleInfo?.microscopyExam || "");
       setConclusionTextDraft(pathologySampleInfo?.conclusionText || "");
       setSelectedConclusionIds(
-        (pathologySampleInfo?.conclusions || [])
-          .map((c) => c.id)
-          .filter(Boolean),
+        savedConclusionIds ? savedConclusionIds.split(",") : [],
       );
     }
   }, [
@@ -253,7 +258,7 @@ function PathologyCaseWorkflowRail({
     isReadDone,
     pathologySampleInfo?.microscopyExam,
     pathologySampleInfo?.conclusionText,
-    pathologySampleInfo?.conclusions,
+    savedConclusionIds,
     pathologySampleId,
   ]);
 
@@ -1715,6 +1720,12 @@ function PathologyCaseWorkflowRail({
                 <label key={name} className="pathology-conclusion-option">
                   <input
                     type="checkbox"
+                    // Already requested and billed; it can be asked again once done or cancelled.
+                    disabled={openRequests.some(
+                      (r) =>
+                        (r.value || "").trim().toLowerCase() ===
+                        name.trim().toLowerCase(),
+                    )}
                     checked={selectedStains.includes(name)}
                     onChange={() => toggleStain(name)}
                   />

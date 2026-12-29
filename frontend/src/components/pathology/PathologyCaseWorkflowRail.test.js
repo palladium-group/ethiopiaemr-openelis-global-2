@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -128,6 +128,13 @@ describe("PathologyCaseWorkflowRail special stain billing", () => {
     expect(postToOpenElisServerFullResponse).not.toHaveBeenCalled();
   });
 
+  test("a stain already requested on the case cannot be picked again", () => {
+    renderRail(caseWith({ paymentStatus: "PENDING" }));
+
+    expect(screen.getByRole("checkbox", { name: "PAS" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Giemsa" })).toBeEnabled();
+  });
+
   describe("a stain whose payment is not known yet", () => {
     const stainPaymentChecks = () =>
       postToOpenElisServerFullResponse.mock.calls.filter(
@@ -191,6 +198,48 @@ describe("PathologyCaseWorkflowRail special stain billing", () => {
       );
       await advance(30000);
       expect(stainPaymentChecks()).toBe(2);
+    });
+
+    test("keeps the pathologist's unsaved text while it re-checks", async () => {
+      const initial = {
+        ...caseWith({ paymentStatus: null }),
+        microscopyExam: "saved findings",
+        conclusionText: "saved conclusion",
+        conclusions: [],
+      };
+      // Each reply is a fresh copy of the saved case, as the server sends it.
+      postToOpenElisServerFullResponse.mockImplementation(
+        (url, body, callback) =>
+          callback({
+            ok: true,
+            json: () => Promise.resolve(JSON.parse(JSON.stringify(initial))),
+          }),
+      );
+      const Page = () => {
+        const [info, setInfo] = useState(initial);
+        return (
+          <IntlProvider locale="en" messages={messages}>
+            <PathologyCaseWorkflowRail
+              pathologySampleId={7}
+              pathologySampleInfo={info}
+              onCaseUpdated={setInfo}
+            />
+          </IntlProvider>
+        );
+      };
+      const { container } = render(<Page />);
+      const microscopy = container.querySelector("#pathology-microscopy");
+      fireEvent.change(microscopy, {
+        target: { value: "typing new findings" },
+      });
+
+      await advance(5000);
+      await advance(5000);
+
+      expect(stainPaymentChecks()).toBeGreaterThan(1);
+      expect(container.querySelector("#pathology-microscopy").value).toBe(
+        "typing new findings",
+      );
     });
 
     test("a known unpaid status is not polled", async () => {

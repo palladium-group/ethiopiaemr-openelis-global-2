@@ -565,17 +565,27 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
         }
         requireReadyForRead(pathologySample);
 
+        List<String> stains = stainNames == null ? new ArrayList<>()
+                : stainNames.stream().filter(s -> !GenericValidator.isBlankOrNull(s)).map(String::trim).distinct()
+                        .collect(Collectors.toList());
+        if (stains.isEmpty()) {
+            throw new IllegalArgumentException("at least one special stain is required");
+        }
+        // A stain still open on the case is already ordered (and billed) once.
+        List<String> alreadyOpen = stains.stream()
+                .filter(stain -> pathologySample.getRequests().stream()
+                        .anyMatch(r -> r.getStatus() == RequestStatus.OPENED && stain.equalsIgnoreCase(r.getValue())))
+                .collect(Collectors.toList());
+        if (!alreadyOpen.isEmpty()) {
+            throw new SpecialStainOrderException(Code.ALREADY_REQUESTED,
+                    "special stain already requested: " + String.join(", ", alreadyOpen));
+        }
+
         // Capture and close the current read round before the case leaves the
         // pathologist.
         applyReadFindings(pathologySample, microscopyExam, conclusionText, conclusionDictionaryIds, curUserId);
         finalizeActiveRound(pathologySample, curUserId);
 
-        List<String> stains = stainNames == null ? new ArrayList<>()
-                : stainNames.stream().filter(s -> !GenericValidator.isBlankOrNull(s)).distinct()
-                        .collect(Collectors.toList());
-        if (stains.isEmpty()) {
-            throw new IllegalArgumentException("at least one special stain is required");
-        }
         // One request per stain, so each can be billed and cancelled on its own.
         for (String stain : stains) {
             pathologySample.getTechniques().add(createTechnique(stain, TechniqueType.TEXT));
