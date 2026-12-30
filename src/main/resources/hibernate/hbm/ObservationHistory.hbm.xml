@@ -45,7 +45,7 @@
                 not-null="false" />
         </property>
         <property name="value" type="java.lang.String">
-            <column name="VALUE" length="40" />
+            <column name="VALUE" length="4000" />
         </property>
         <property name="valueType" type="java.lang.String">
             <!-- value type indicates whether the value is a literal ("L") or the

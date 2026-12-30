@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet id="047-widen-observation-history-value" author="openelis">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="observation_history" columnName="value"/>
+        </preConditions>
+        <comment>Widen observation_history.value from 80 chars so long literal values
+            (e.g. provisional clinical diagnosis auto-filled from OpenMRS referring
+            diagnoses) no longer fail the whole order save</comment>
+        <modifyDataType schemaName="clinlims" tableName="observation_history" columnName="value"
+            newDataType="VARCHAR(4000)"/>
+        <rollback>
+            <modifyDataType schemaName="clinlims" tableName="observation_history" columnName="value"
+                newDataType="VARCHAR(80)"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

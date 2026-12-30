@@ -53,4 +53,6 @@
   <include relativeToChangelogFile="true" file="044-pathology-accession-by-service-category.xml"/>
   <include relativeToChangelogFile="true" file="045-hematopathology.xml"/>
   <include relativeToChangelogFile="true" file="046-special-stain-billing.xml"/>
+  <include relativeToChangelogFile="true" file="047-widen-observation-history-value.xml"/>
+  <include relativeToChangelogFile="true" file="048-drop-dev01-accession-prefix.xml"/>
 </databaseChangeLog>

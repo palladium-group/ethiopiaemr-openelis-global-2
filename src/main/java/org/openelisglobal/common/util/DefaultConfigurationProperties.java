@@ -49,9 +49,13 @@ import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 
+// Liquibase first, so site settings changed by a changeset are what the cache
+// loads on the same boot instead of the previous value until the next restart.
 @Component
+@DependsOn("liquibase")
 public class DefaultConfigurationProperties extends ConfigurationProperties {
 
     @Autowired
@@ -281,6 +285,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.NONCONFORMITY_RECEPTION_AS_UNIT, "true");
         properties.setPropertyValue(Property.NONCONFORMITY_SAMPLE_COLLECTION_AS_UNIT, "false");
         properties.setPropertyValue(Property.ACCESSION_NUMBER_PREFIX, "");
+        properties.setPropertyValue(Property.LEGACY_ACCESSION_NUMBER_PREFIXES, "");
         properties.setPropertyValue(Property.NOTE_EXTERNAL_ONLY_FOR_VALIDATION, "false");
         properties.setPropertyValue(Property.PHONE_FORMAT, "(ddd) dddd-dddd");
         properties.setPropertyValue(Property.VALIDATE_PHONE_FORMAT, "true");

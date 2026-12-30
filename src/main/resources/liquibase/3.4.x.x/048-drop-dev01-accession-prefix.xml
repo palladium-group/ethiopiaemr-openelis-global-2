@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <property name="now" value="now()" dbms="postgresql"/>
+
+    <!--
+        The database seed ships the SITEYEARNUM accession prefix as the development
+        placeholder DEV01, so every lab number reads DEV01<yy><number>. Sites still on
+        DEV01 issue numbers without a prefix from now on (<yy><number>, HEME<yy><number>).
+        DEV01 becomes a legacy prefix: numbers already issued under it stay valid
+        (results, labels, reports, search) but are never generated again. A site that set
+        its own prefix is left untouched.
+
+        Not run in the test context: the test database keeps DEV01, which existing
+        fixtures rely on; SiteYearAccessionValidatorTest covers the blank-prefix
+        behaviour directly.
+    -->
+    <changeSet id="048-legacy-accession-prefixes-config" author="openelis" context="!test">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.site_information WHERE name = 'legacyAccessionNumberPrefixes'</sqlCheck>
+        </preConditions>
+        <comment>Comma-separated SITEYEARNUM prefixes no longer issued whose numbers stay valid</comment>
+        <insert schemaName="clinlims" tableName="site_information">
+            <column name="id" valueSequenceNext="site_information_seq"/>
+            <column name="name" value="legacyAccessionNumberPrefixes"/>
+            <column name="lastupdated" valueComputed="${now}"/>
+            <column name="description" value="Accession number prefixes no longer issued whose numbers stay valid (comma-separated)"/>
+            <column name="value" valueComputed="''"/>
+            <column name="encrypted" value="false"/>
+            <column name="value_type" value="text"/>
+        </insert>
+        <rollback>
+            <delete schemaName="clinlims" tableName="site_information">
+                <where>name = 'legacyAccessionNumberPrefixes'</where>
+            </delete>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="048-drop-dev01-accession-prefix" author="openelis" context="!test">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">SELECT count(*) FROM clinlims.site_information WHERE name = 'Accession number prefix' AND value = 'DEV01'</sqlCheck>
+        </preConditions>
+        <comment>Stop issuing the DEV01 placeholder prefix; keep numbers already issued under it valid</comment>
+        <update schemaName="clinlims" tableName="site_information">
+            <column name="value" value="DEV01"/>
+            <column name="lastupdated" valueComputed="${now}"/>
+            <where>name = 'legacyAccessionNumberPrefixes' AND (value IS NULL OR value = '')</where>
+        </update>
+        <update schemaName="clinlims" tableName="site_information">
+            <column name="value" valueComputed="''"/>
+            <column name="lastupdated" valueComputed="${now}"/>
+            <where>name = 'Accession number prefix' AND value = 'DEV01'</where>
+        </update>
+        <rollback>
+            <update schemaName="clinlims" tableName="site_information">
+                <column name="value" value="DEV01"/>
+                <column name="lastupdated" valueComputed="${now}"/>
+                <where>name = 'Accession number prefix'</where>
+            </update>
+            <update schemaName="clinlims" tableName="site_information">
+                <column name="value" valueComputed="''"/>
+                <column name="lastupdated" valueComputed="${now}"/>
+                <where>name = 'legacyAccessionNumberPrefixes' AND value = 'DEV01'</where>
+            </update>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>
