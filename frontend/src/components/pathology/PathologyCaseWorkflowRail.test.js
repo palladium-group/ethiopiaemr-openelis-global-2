@@ -161,6 +161,30 @@ describe("PathologyCaseWorkflowRail special stain billing", () => {
     ).toBeInTheDocument();
   });
 
+  test("a ticked stain is unticked once it is requested", () => {
+    const { rerender } = renderRail(caseWith({ paymentStatus: "PENDING" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Giemsa" }));
+    expect(screen.getByRole("checkbox", { name: "Giemsa" })).toBeChecked();
+
+    const updated = caseWith({ paymentStatus: "PENDING" });
+    updated.requests = [
+      ...updated.requests,
+      { id: "Giemsa", value: "Giemsa", status: "OPENED" },
+    ];
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <PathologyCaseWorkflowRail
+          pathologySampleId={7}
+          pathologySampleInfo={updated}
+          onCaseUpdated={() => {}}
+        />
+      </IntlProvider>,
+    );
+
+    expect(screen.getByRole("checkbox", { name: "Giemsa" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Giemsa" })).not.toBeChecked();
+  });
+
   test("a stain already requested on the case cannot be picked again", () => {
     renderRail(caseWith({ paymentStatus: "PENDING" }));
 
@@ -273,6 +297,31 @@ describe("PathologyCaseWorkflowRail special stain billing", () => {
       expect(container.querySelector("#pathology-microscopy").value).toBe(
         "typing new findings",
       );
+    });
+
+    test("the re-check does not clear an error the user got", async () => {
+      postToOpenElisServerFullResponse.mockImplementation(
+        (url, body, callback) =>
+          url.endsWith("/signOut")
+            ? callback({
+                ok: false,
+                status: 409,
+                json: () => Promise.resolve({ code: "UNPAID_STAIN_OPEN" }),
+              })
+            : callback({ ok: true, json: () => Promise.resolve({}) }),
+      );
+      renderRail(caseWith({ paymentStatus: null }));
+      const message =
+        "A requested special stain is not paid or not billed in OpenMRS. Before signing out, cancel it, or send again a stain that was not billed.";
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign out & finalize" }),
+      );
+      expect(await screen.findByText(message)).toBeInTheDocument();
+
+      await advance(5000);
+      expect(stainPaymentChecks()).toBe(2);
+      expect(screen.getByText(message)).toBeInTheDocument();
     });
 
     test("a known unpaid status is not polled", async () => {

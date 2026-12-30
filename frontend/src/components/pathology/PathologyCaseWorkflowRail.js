@@ -662,6 +662,19 @@ function PathologyCaseWorkflowRail({
     );
   };
 
+  /** Stains with an open request, compared without case or surrounding spaces. */
+  const openStainKeys = openRequests
+    .map((r) => (r.value || "").trim().toLowerCase())
+    .join("|");
+
+  // A ticked stain that got requested meanwhile can no longer be picked.
+  useEffect(() => {
+    const open = openStainKeys ? openStainKeys.split("|") : [];
+    setSelectedStains((prev) =>
+      prev.filter((name) => !open.includes(name.trim().toLowerCase())),
+    );
+  }, [openStainKeys]);
+
   const toggleStain = (name) => {
     setSelectedStains((prev) =>
       prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name],
@@ -684,9 +697,17 @@ function PathologyCaseWorkflowRail({
       .catch(() => setStainError("UNKNOWN"));
   };
 
-  const postStainAction = (path, payload, setBusy, onDone) => {
+  const postStainAction = (
+    path,
+    payload,
+    setBusy,
+    onDone,
+    { clearError = true } = {},
+  ) => {
     setBusy(true);
-    setStainError(null);
+    if (clearError) {
+      setStainError(null);
+    }
     postToOpenElisServerFullResponse(
       "/rest/pathology/caseView/" + pathologySampleId + path,
       payload,
@@ -769,7 +790,14 @@ function PathologyCaseWorkflowRail({
     let checks = 0;
     const timer = setInterval(() => {
       checks += 1;
-      postStainAction("/specialStains/checkPayment", "{}", setStainOrderBusy);
+      // Not a user action, so it leaves any error the user is reading.
+      postStainAction(
+        "/specialStains/checkPayment",
+        "{}",
+        setStainOrderBusy,
+        undefined,
+        { clearError: false },
+      );
       if (checks >= STAIN_PAYMENT_RECHECKS) {
         clearInterval(timer);
       }
