@@ -135,4 +135,10 @@ public interface PathologySampleService extends BaseObjectService<PathologySampl
     void startSpecialStain(Integer pathologySampleId, String curUserId);
 
     void updateWithFormValues(Integer pathologySampleId, PathologySampleForm form);
+
+    /**
+     * Withdraws an unpaid stain; the case returns to the pathologist once none is
+     * left open.
+     */
+    void cancelSpecialStain(Integer pathologySampleId, Integer stainOrderId, String curUserId);
 }

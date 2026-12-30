@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <property name="now" value="now()" dbms="postgresql"/>
+
+    <changeSet id="046-special-stain-billing-enabled-config" author="special-stain-billing">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.site_information WHERE name = 'pathologyStainBillingEnabled'</sqlCheck>
+        </preConditions>
+        <comment>When true, special stains requested on a case are ordered and billed in OpenMRS</comment>
+        <insert schemaName="clinlims" tableName="site_information">
+            <column name="id" valueSequenceNext="site_information_seq" />
+            <column name="name" value="pathologyStainBillingEnabled" />
+            <column name="lastupdated" valueComputed="${now}" />
+            <column name="description" value="Order and bill in OpenMRS the special stains requested on pathology cases" />
+            <column name="value" value="false" />
+            <column name="encrypted" value="false" />
+            <column name="domain_id" valueComputed="(SELECT id FROM site_information_domain WHERE name = 'sampleEntryConfig')" />
+            <column name="value_type" value="boolean" />
+            <column name="instruction_key" value="instructions.pathology.stain.billing" />
+            <column name="group" value="0" />
+        </insert>
+    </changeSet>
+
+    <!-- One row per billed stain; order_uuid is generated here so a retry never bills twice. -->
+    <changeSet id="046-program-stain-order" author="special-stain-billing">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="program_stain_order" schemaName="clinlims"/>
+            </not>
+        </preConditions>
+        <comment>create program_stain_order table</comment>
+        <createSequence incrementBy="1" schemaName="clinlims" sequenceName="program_stain_order_seq" startValue="1"/>
+        <createTable tableName="program_stain_order" schemaName="clinlims">
+            <column name="id" type="INTEGER" valueSequenceNext="program_stain_order_seq">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="sample_id" type="NUMERIC(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="stain_name" type="VARCHAR(255)"/>
+            <column name="order_uuid" type="VARCHAR(36)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="status" type="VARCHAR(20)"/>
+            <column name="failure_reason" type="TEXT"/>
+            <column name="payment_status" type="VARCHAR(20)"/>
+            <column name="requested_by" type="NUMERIC(10)"/>
+            <column name="requested_at" type="datetime"/>
+            <column name="last_updated" type="datetime"/>
+        </createTable>
+        <addForeignKeyConstraint constraintName="program_stain_order_sample_id_fk"
+                                 baseTableName="program_stain_order" baseColumnNames="sample_id"
+                                 referencedTableName="sample" referencedColumnNames="id"/>
+        <addForeignKeyConstraint constraintName="program_stain_order_requested_by_fk"
+                                 baseTableName="program_stain_order" baseColumnNames="requested_by"
+                                 referencedTableName="system_user" referencedColumnNames="id"/>
+        <createIndex indexName="program_stain_order_sample_idx" tableName="program_stain_order" schemaName="clinlims">
+            <column name="sample_id"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="program_stain_order" schemaName="clinlims"/>
+            <dropSequence sequenceName="program_stain_order_seq" schemaName="clinlims"/>
+        </rollback>
+    </changeSet>
+
+    <!--
+        The hospital's official special stain list. Entries not on it (including H and E, which is routine)
+        are deactivated, not deleted: finished cases still refer to them.
+    -->
+    <changeSet id="046-official-special-stain-list" author="special-stain-billing">
+        <comment>replace the active special stains with the official list</comment>
+        <sql>
+            UPDATE clinlims.dictionary SET is_active = 'N', lastupdated = now()
+            WHERE dictionary_category_id = (SELECT id FROM clinlims.dictionary_category WHERE name = 'pathologist_requests' LIMIT 1)
+              AND dict_entry NOT IN ('Alcian Blue', 'Alcian Blue PAS', 'Brown Brenn', 'Congo Red', 'Giemsa', 'Grocott''s Methenamine Silver', 'Iron Prussian Blue', 'Masson''s Trichrome', 'Melanin Bleach', 'Mucicarmine', 'PAS', 'Reticulin', 'Silver Stain', 'Toluidine Blue', 'Van Gieson Elastica', 'Van Gieson', 'Ziehl-Neelsen AFB');
+
+            INSERT INTO clinlims.dictionary (id, is_active, lastupdated, dict_entry, dictionary_category_id, sort_order)
+            SELECT nextval('clinlims.dictionary_seq'), 'Y', now(), s.name, c.id, s.sort_order
+            FROM (VALUES
+                (1, 'Alcian Blue'),
+                (2, 'Alcian Blue PAS'),
+                (3, 'Brown Brenn'),
+                (4, 'Congo Red'),
+                (5, 'Giemsa'),
+                (6, 'Grocott''s Methenamine Silver'),
+                (7, 'Iron Prussian Blue'),
+                (8, 'Masson''s Trichrome'),
+                (9, 'Melanin Bleach'),
+                (10, 'Mucicarmine'),
+                (11, 'PAS'),
+                (12, 'Reticulin'),
+                (13, 'Silver Stain'),
+                (14, 'Toluidine Blue'),
+                (15, 'Van Gieson Elastica'),
+                (16, 'Van Gieson'),
+                (17, 'Ziehl-Neelsen AFB')
+            ) AS s(sort_order, name)
+            CROSS JOIN (SELECT id FROM clinlims.dictionary_category WHERE name = 'pathologist_requests' LIMIT 1) c
+            WHERE NOT EXISTS (SELECT 1 FROM clinlims.dictionary d
+                              WHERE d.dictionary_category_id = c.id AND d.dict_entry = s.name);
+        </sql>
+        <rollback/>
+    </changeSet>
+
+    <!--
+        OpenMRS can undo a cancel: its lab sync may save an order it read just before the void.
+        Until this time passes, the cancelled order is checked again and voided again if it came back.
+    -->
+    <changeSet id="046-program-stain-order-cancel-check" author="special-stain-billing">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="program_stain_order" schemaName="clinlims" columnName="cancel_check_until"/>
+            </not>
+        </preConditions>
+        <comment>add cancel_check_until to program_stain_order</comment>
+        <addColumn tableName="program_stain_order" schemaName="clinlims">
+            <column name="cancel_check_until" type="datetime"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="program_stain_order" schemaName="clinlims" columnName="cancel_check_until"/>
+        </rollback>
+    </changeSet>
+
+    <!-- Stains now follow pathologyPaymentGateEnabled, so their own switch is no longer read. -->
+    <changeSet id="046-remove-stain-billing-config" author="special-stain-billing">
+        <comment>special stains are billed when the pathology payment gate is on; drop pathologyStainBillingEnabled</comment>
+        <delete schemaName="clinlims" tableName="site_information">
+            <where>name = 'pathologyStainBillingEnabled'</where>
+        </delete>
+        <rollback/>
+    </changeSet>
+
+</databaseChangeLog>

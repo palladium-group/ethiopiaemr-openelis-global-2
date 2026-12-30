@@ -7,6 +7,7 @@ import org.hl7.fhir.r4.model.Questionnaire;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.program.valueholder.pathology.PathologyRequest.RequestStatus;
+import org.openelisglobal.program.valueholder.stain.ProgramStainOrderDisplayItem;
 
 public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
 
@@ -66,6 +67,9 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
 
     private List<RequestDisplayBean> requests;
 
+    /** Billing state of the special stains requested on this case. */
+    private List<ProgramStainOrderDisplayItem> specialStainOrders;
+
     private List<IdValuePair> conclusions;
 
     private String conclusionText;
@@ -81,6 +85,14 @@ public class PathologyCaseViewDisplayItem extends PathologyDisplayItem {
      * read).
      */
     private List<ReadRoundBean> reads;
+
+    public List<ProgramStainOrderDisplayItem> getSpecialStainOrders() {
+        return specialStainOrders;
+    }
+
+    public void setSpecialStainOrders(List<ProgramStainOrderDisplayItem> specialStainOrders) {
+        this.specialStainOrders = specialStainOrders;
+    }
 
     public String getAge() {
         return age;

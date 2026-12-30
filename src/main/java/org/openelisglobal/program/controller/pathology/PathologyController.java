@@ -6,6 +6,8 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.dataexchange.openmrs.OpenMrsPaymentStatus;
@@ -13,14 +15,18 @@ import org.openelisglobal.program.bean.PathologyDashBoardCount;
 import org.openelisglobal.program.bean.PathologyPathologistOption;
 import org.openelisglobal.program.service.PathologyDisplayService;
 import org.openelisglobal.program.service.PathologySampleService;
+import org.openelisglobal.program.service.stain.SpecialStainOrderException;
+import org.openelisglobal.program.service.stain.SpecialStainOrderService;
 import org.openelisglobal.program.valueholder.pathology.PathologyCaseViewDisplayItem;
 import org.openelisglobal.program.valueholder.pathology.PathologyDisplayItem;
 import org.openelisglobal.program.valueholder.pathology.PathologySample.PathologyStatus;
 import org.openelisglobal.program.valueholder.pathology.PathologySlide;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,6 +42,8 @@ public class PathologyController extends BaseRestController {
 
     private static final String ROLE_PATHOLOGIST = "Pathologist";
 
+    @Autowired
+    private SpecialStainOrderService specialStainOrderService;
     @Autowired
     private PathologySampleService pathologySampleService;
     @Autowired
@@ -300,6 +308,8 @@ public class PathologyController extends BaseRestController {
         try {
             pathologySampleService.signOut(pathologySampleId, form.getMicroscopyExam(), form.getConclusionText(),
                     form.getConclusions(), getSysUserId(request));
+        } catch (SpecialStainOrderException e) {
+            return specialStainError(e);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
@@ -315,13 +325,56 @@ public class PathologyController extends BaseRestController {
     @ResponseBody
     public ResponseEntity<?> requestSpecialStain(@PathVariable("pathologySampleId") Integer pathologySampleId,
             @RequestBody PathologySampleForm form, HttpServletRequest request) {
-        try {
+        return specialStainAction(pathologySampleId, sample -> {
+            specialStainOrderService.requireReady(sample);
             pathologySampleService.requestSpecialStains(pathologySampleId, form.getMicroscopyExam(),
                     form.getConclusionText(), form.getConclusions(), form.getSpecialStains(), getSysUserId(request));
+            // After the request is committed, so a failed OpenMRS call can be retried.
+            specialStainOrderService.sendPending(sample, getSysUserId(request));
+        });
+    }
+
+    /** Re-reads from OpenMRS billing whether the requested stains are paid. */
+    @PostMapping(value = "/rest/pathology/caseView/{pathologySampleId}/specialStains/checkPayment", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<?> checkSpecialStainPayment(@PathVariable("pathologySampleId") Integer pathologySampleId,
+            HttpServletRequest request) {
+        return specialStainAction(pathologySampleId,
+                sample -> specialStainOrderService.checkPayments(sample, getSysUserId(request)));
+    }
+
+    /** Sends again a stain order that OpenMRS did not accept. */
+    @PostMapping(value = "/rest/pathology/caseView/{pathologySampleId}/specialStains/{stainOrderId}/retry", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<?> retrySpecialStain(@PathVariable("pathologySampleId") Integer pathologySampleId,
+            @PathVariable("stainOrderId") Integer stainOrderId, HttpServletRequest request) {
+        return specialStainAction(pathologySampleId,
+                sample -> specialStainOrderService.retry(stainOrderId, sample, getSysUserId(request)));
+    }
+
+    /** Withdraws a stain the patient never paid for. */
+    @PostMapping(value = "/rest/pathology/caseView/{pathologySampleId}/specialStains/{stainOrderId}/cancel", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<?> cancelSpecialStain(@PathVariable("pathologySampleId") Integer pathologySampleId,
+            @PathVariable("stainOrderId") Integer stainOrderId, HttpServletRequest request) {
+        return specialStainAction(pathologySampleId, sample -> pathologySampleService
+                .cancelSpecialStain(pathologySampleId, stainOrderId, getSysUserId(request)));
+    }
+
+    private ResponseEntity<?> specialStainAction(Integer pathologySampleId, Consumer<Sample> action) {
+        try {
+            action.accept(pathologySampleService.get(pathologySampleId).getSample());
+        } catch (SpecialStainOrderException e) {
+            return specialStainError(e);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
         return ResponseEntity.ok(pathologyDisplayService.convertToCaseDisplayItem(pathologySampleId));
+    }
+
+    private static ResponseEntity<?> specialStainError(SpecialStainOrderException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("code", e.getCode().name(), "message", String.valueOf(e.getMessage())));
     }
 
     /**
@@ -332,12 +385,8 @@ public class PathologyController extends BaseRestController {
     @ResponseBody
     public ResponseEntity<?> startSpecialStain(@PathVariable("pathologySampleId") Integer pathologySampleId,
             HttpServletRequest request) {
-        try {
-            pathologySampleService.startSpecialStain(pathologySampleId, getSysUserId(request));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
-        return ResponseEntity.ok(pathologyDisplayService.convertToCaseDisplayItem(pathologySampleId));
+        return specialStainAction(pathologySampleId,
+                sample -> pathologySampleService.startSpecialStain(pathologySampleId, getSysUserId(request)));
     }
 
     @GetMapping(value = "/rest/pathology/caseView/{pathologySampleId}", produces = MediaType.APPLICATION_JSON_VALUE)

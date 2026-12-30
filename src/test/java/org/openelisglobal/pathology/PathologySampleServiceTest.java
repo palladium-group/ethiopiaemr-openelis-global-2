@@ -12,6 +12,7 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.program.controller.pathology.PathologySampleForm;
 import org.openelisglobal.program.service.PathologySampleService;
+import org.openelisglobal.program.service.stain.SpecialStainOrderException;
 import org.openelisglobal.program.valueholder.pathology.PathologyBlock;
 import org.openelisglobal.program.valueholder.pathology.PathologyRead;
 import org.openelisglobal.program.valueholder.pathology.PathologyRequest;
@@ -145,6 +146,34 @@ public class PathologySampleServiceTest extends BaseWebContextSensitiveTest {
         Assert.assertEquals(Integer.valueOf(1), round1.getRoundNumber());
         Assert.assertTrue("round 1 finalized", round1.getFinalized());
         Assert.assertEquals("micro round 1", round1.getMicroscopyExam());
+    }
+
+    @Test
+    @Transactional
+    public void requestSpecialStains_shouldRejectAStainThatIsAlreadyRequested() {
+        pathologySampleService.requestSpecialStains(3, "m", "c", Collections.emptyList(), List.of("PAS"), "1002");
+
+        try {
+            pathologySampleService.requestSpecialStains(3, "m", "c", Collections.emptyList(),
+                    List.of("Giemsa", " pas "), "1002");
+            Assert.fail("a stain with an open request must not be requested (and billed) again");
+        } catch (SpecialStainOrderException e) {
+            Assert.assertEquals(SpecialStainOrderException.Code.ALREADY_REQUESTED, e.getCode());
+        }
+
+        PathologySample sample = pathologySampleService.get(3);
+        Assert.assertEquals("nothing of the rejected request is added", 1, sample.getRequests().stream()
+                .filter(r -> r.getStatus() == PathologyRequest.RequestStatus.OPENED).count());
+    }
+
+    @Test
+    @Transactional
+    public void requestSpecialStains_shouldAllowAnotherStainWhileOneIsOpen() {
+        pathologySampleService.requestSpecialStains(3, "m", "c", Collections.emptyList(), List.of("PAS"), "1002");
+        pathologySampleService.requestSpecialStains(3, "m", "c", Collections.emptyList(), List.of("Giemsa"), "1002");
+
+        Assert.assertEquals(2, pathologySampleService.get(3).getRequests().stream()
+                .filter(r -> r.getStatus() == PathologyRequest.RequestStatus.OPENED).count());
     }
 
     @Test
